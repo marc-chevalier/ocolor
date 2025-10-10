@@ -33,8 +33,8 @@ let _test_tags : test =
       let case () =
         assert_equal
           ~cmp:(fun x y -> String.compare x y = 0)
-          ~printer:(fun x -> x)
-          ~pp_diff:(fun fmt (a, b) -> Format.fprintf fmt "%s != %s" (make_sgr_visible a) (make_sgr_visible b))
+          ~printer:(fun x -> make_esc_visible x)
+          ~pp_diff:(fun fmt (a, b) -> Format.fprintf fmt "%s != %s" (make_esc_visible a) (make_esc_visible b))
           standard
           (asprintf "%t" f)
       in

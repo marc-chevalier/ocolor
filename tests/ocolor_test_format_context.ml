@@ -14,7 +14,7 @@ let _test_format_context : test =
         assert_equal
           ~cmp:(fun x y -> String.compare x y = 0)
           ~printer:(fun x -> x)
-          ~pp_diff:(fun fmt (a, b) -> Format.fprintf fmt "%s != %s" (make_sgr_visible a) (make_sgr_visible b))
+          ~pp_diff:(fun fmt (a, b) -> Format.fprintf fmt "%s != %s" (make_esc_visible a) (make_esc_visible b))
           (asprintf "%t" f)
           standard
       in

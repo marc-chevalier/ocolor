@@ -264,12 +264,7 @@ module StringMap = Map.Make(String)
 module IntMap = Map.Make(struct type t = int let compare = compare end)
 module RGBMap = Map.Make(struct type t = rgb let compare = compare end)
 
-let lowercase =
-#if OCAML_VERSION >= (4, 03, 0)
-  String.lowercase_ascii
-#else
-  String.lowercase
-#endif
+let lowercase = String.lowercase_ascii
 
 let of_string_map : (int * rgb) StringMap.t =
   List.fold_left

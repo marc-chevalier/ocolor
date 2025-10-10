@@ -33,7 +33,6 @@ module type PRETTY_PRINTERS =
       'a pp -> 'a option pp
     val pp_option: 'a pp -> 'a option pp
 
-#if OCAML_VERSION >= (4, 03, 0)
     val pp_result_more_generic:
       ?ok_style:Ocolor_types.style list ->
       ?error_style:Ocolor_types.style list ->
@@ -55,7 +54,6 @@ module type PRETTY_PRINTERS =
       ?error_style:Ocolor_types.style list ->
       'a pp -> 'b pp -> ('a, 'b) result pp
     val pp_result: 'a pp -> 'b pp -> ('a, 'b) result pp
-#endif
 
     val pp_pair_generic:
       ?left:string ->
@@ -227,7 +225,6 @@ module BuildPrettyPrinters
 
     let pp_option p fmt o = pp_option_generic p fmt o
 
-#if OCAML_VERSION >= (4, 03, 0)
     let pp_result_more_generic
         (type a) (type b)
         ?(ok_style: Ocolor_types.style list=[])
@@ -256,7 +253,6 @@ module BuildPrettyPrinters
         ~ok_style ~error_style pa pb fmt r
 
     let pp_result p fmt o = pp_result_generic p fmt o
-#endif
 
     let pp_pair_generic
         ?(left: string="(") ?(sep: string=", ") ?(right: string=")")

@@ -94,6 +94,13 @@ type style = (* Comments for sequences that probably won't work *)
   | Bg of color
   | Default_bg
 
+type osc =
+  | Link of string
+
+type command =
+  | Sgr of style
+  | Osc of osc
+
 (** {2 Helpers and values} *)
 
 (** {3 Iterators on finite (small) color space} *)

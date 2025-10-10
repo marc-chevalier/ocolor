@@ -1,15 +1,23 @@
-#if OCAML_VERSION >= (4, 08, 0)
 type Format.stag += Ocolor_styles_tag of Ocolor_types.style list
 type Format.stag += Ocolor_style_tag of Ocolor_types.style
-#endif
+type Format.stag += Ocolor_link_tag of string
 
-type seq = Ocolor_sgr.seq
+
+type seq = {
+  sgr: Ocolor_sgr.sgr_seq option;
+  osc: Ocolor_osc.osc_seq option;
+}
+
+type reset_what = {
+  link: bool;
+  style: bool;
+}
 
 (* What to do to enable or disable the style. *)
 type action =
   | Do of seq (* Apply the sequence. That's all. *)
   | NothingToDo (* The new style is already enabled, so do nothing. *)
-  | ResetAndApply (* Reset all attributes and apply the new current attribute. You need to update the stack before. *)
+  | ResetAndApply of reset_what
 
 module type STACK =
   (sig
@@ -19,17 +27,17 @@ module type STACK =
     val init: t
     val push: elem -> t -> t * action
     val pop: t -> t * action (* Pop and yields the previous style, so, the new top of the stack. We don't care about the previous top! *)
-    val current_style: t -> Ocolor_types.style option
+    val current_command: t -> Ocolor_types.command option
 
     val analyze: string -> elem option
-    val analyze_style: Ocolor_types.style -> elem option
+    val analyze_command: Ocolor_types.command -> elem option
   end)
 
-module type STACK_PARAMETERS =
+module type SGR_STACK_PARAMETERS =
   (sig
     type elem
-    val reset: seq
-    val seq_of_elem: elem -> seq
+    val reset: Ocolor_sgr.sgr_seq
+    val seq_of_elem: elem -> Ocolor_sgr.sgr_seq
     val style_of_elem: elem -> Ocolor_types.style
     val analyze: string -> elem option
     val analyze_style: Ocolor_types.style -> elem option
@@ -41,7 +49,7 @@ module type STACK_PARAMETERS =
 *)
 exception AbsurdPop
 
-module MakeStack(P: STACK_PARAMETERS) : STACK with type elem = P.elem =
+module MakeSgrStack(P: SGR_STACK_PARAMETERS) : STACK =
   (struct
     type elem = P.elem
     type t = elem list
@@ -51,33 +59,36 @@ module MakeStack(P: STACK_PARAMETERS) : STACK with type elem = P.elem =
     let push (c: elem) (t: t) : t * action =
       match t with
       | hd::_ when c = hd -> c::t, NothingToDo
-      | _ -> c::t, Do (P.seq_of_elem c)
+      | _ -> c::t, Do {sgr=Some (P.seq_of_elem c); osc=None}
 
     let pop (t: t) : t * action =
       match t with
       | o::t::q when o = t -> t::q, NothingToDo
-      | _::t::q -> t::q, Do (P.seq_of_elem t)
-      | [_] -> [], Do P.reset
+      | _::t::q -> t::q, Do {sgr=Some (P.seq_of_elem t); osc=None}
+      | [_] -> [], Do {sgr=Some P.reset; osc=None}
       | [] -> raise AbsurdPop
 
-    let current_style (t: t) : Ocolor_types.style option =
+    let current_command (t: t) : Ocolor_types.command option =
       match t with
       | [] -> None
-      | t::_ -> Some (P.style_of_elem t)
+      | t::_ -> Some (Sgr (P.style_of_elem t))
 
     let analyze (s: string) : elem option = P.analyze s
-    let analyze_style (style: Ocolor_types.style) : elem option = P.analyze_style style
+    let analyze_command (command: Ocolor_types.command) : elem option =
+      match command with
+      | Sgr style -> P.analyze_style style
+      | Osc _ -> None
   end)
 
 
-module type COUNTER_PARAMETERS =
+module type SGR_COUNTER_PARAMETERS =
   (sig
     val reset: Ocolor_types.style option
     val style: Ocolor_types.style
     val kw: string list
   end)
 
-module MakeCounter(P: COUNTER_PARAMETERS) : STACK with type elem = unit =
+module MakeSgrCounter(P: SGR_COUNTER_PARAMETERS) : STACK =
   (struct
     type elem = unit
     type t = int
@@ -87,9 +98,9 @@ module MakeCounter(P: COUNTER_PARAMETERS) : STACK with type elem = unit =
     let reset : seq option =
       match P.reset with
       | None -> None
-      | Some reset -> Some (Ocolor_sgr.seq_of_style reset)
+      | Some reset -> Some {sgr=Some (Ocolor_sgr.seq_of_style reset); osc=None}
 
-    let style : seq = Ocolor_sgr.seq_of_style P.style
+    let style : seq = {sgr=Some (Ocolor_sgr.seq_of_style P.style); osc=None}
 
     let push ((): elem) (t: t) : t * action =
       match t with
@@ -103,15 +114,15 @@ module MakeCounter(P: COUNTER_PARAMETERS) : STACK with type elem = unit =
         let action =
           match reset with
           | Some reset -> Do reset
-          | None -> ResetAndApply
+          | None -> ResetAndApply {link=false; style=true}
         in
         0, action
       | n -> n - 1, NothingToDo
 
-    let current_style (t: t) : Ocolor_types.style option =
+    let current_command (t: t) : Ocolor_types.command option =
       match t with
       | 0 -> None
-      | _ -> Some P.style
+      | _ -> Some (Sgr P.style)
 
     let analyze (s: string) : elem option =
       if List.mem s P.kw then
@@ -119,11 +130,10 @@ module MakeCounter(P: COUNTER_PARAMETERS) : STACK with type elem = unit =
       else
         None
 
-    let analyze_style (style: Ocolor_types.style) : elem option =
-      if style = P.style then
-        Some ()
-      else
-        None
+    let analyze_command (command: Ocolor_types.command) : elem option =
+      match command with
+      | Sgr style -> if style = P.style then Some () else None
+      | Osc _ -> None
   end)
 
 let x11_color_of_string (s: string) : Ocolor_types.color option =
@@ -180,33 +190,50 @@ let analyze_fg (s: string) : Ocolor_types.color option =
         (fun s -> Scanf.sscanf s "xterm_%s" xterm_color_of_string);
         (fun s -> Scanf.sscanf s "xterm:%s" xterm_color_of_string);
         (fun s -> Scanf.sscanf s "c6(%d, %d, %d)"
-          (fun r6 g6 b6 ->
-            if 0 <= r6 && r6 < 6 && 0 <= g6 && g6 < 6 && 0 <= b6 && b6 < 6
-            then Some Ocolor_types.(C8 (Cube6 {r6;g6;b6}))
-            else None
-          )
+            (fun r6 g6 b6 ->
+               if 0 <= r6 && r6 < 6 && 0 <= g6 && g6 < 6 && 0 <= b6 && b6 < 6
+               then Some Ocolor_types.(C8 (Cube6 {r6;g6;b6}))
+               else None
+            )
         );
         (fun s -> Scanf.sscanf s "gs(%d)"
-          (fun gs ->
-            if 0 <= gs && gs < 24
-            then Some Ocolor_types.(C8 (Grayscale gs))
-            else None
-          )
+            (fun gs ->
+               if 0 <= gs && gs < 24
+               then Some Ocolor_types.(C8 (Grayscale gs))
+               else None
+            )
         );
         (fun s -> Scanf.sscanf s "rgb(%d, %d, %d)"
-          (fun r24 g24 b24 ->
-            if 0 <= r24 && r24 < 256 && 0 <= g24 && g24 < 256 && 0 <= b24 && b24 < 256
-            then Some Ocolor_types.(C24 {r24;g24;b24})
-            else None
-          )
+            (fun r24 g24 b24 ->
+               if 0 <= r24 && r24 <= 0xff && 0 <= g24 && g24 <= 0xff && 0 <= b24 && b24 <= 0xff
+               then Some Ocolor_types.(C24 {r24;g24;b24})
+               else None
+            )
         );
         (fun s -> Scanf.sscanf s "rgb(0x%x, 0x%x, 0x%x)"
-          (fun r24 g24 b24 ->
-            if 0 <= r24 && r24 < 256 && 0 <= g24 && g24 < 256 && 0 <= b24 && b24 < 256
-            then Some Ocolor_types.(C24 {r24;g24;b24})
-            else None
-          )
-        )
+            (fun r24 g24 b24 ->
+               if 0 <= r24 && r24 <= 0xff && 0 <= g24 && g24 <= 0xff && 0 <= b24 && b24 <= 0xff
+               then Some Ocolor_types.(C24 {r24;g24;b24})
+               else None
+            )
+        );
+        (fun s -> Scanf.sscanf s "#%2x%2x%2x"
+            (fun r24 g24 b24 ->
+               if 0 <= r24 && r24 <= 0xff && 0 <= g24 && g24 <= 0xff && 0 <= b24 && b24 <= 0xff
+               then Some Ocolor_types.(C24 {r24;g24;b24})
+               else None
+            )
+        );
+        (fun s -> Scanf.sscanf s "#%1x%1x%1x"
+            (fun r24 g24 b24 ->
+               if 0 <= r24 && r24 < 0xf && 0 <= g24 && g24 <= 0xf && 0 <= b24 && b24 <= 0xf then
+                 let r24 = r24 * 0x10 in
+                 let g24 = g24 * 0x10 in
+                 let b24 = b24 * 0x10 in
+                 Some Ocolor_types.(C24 {r24;g24;b24})
+               else None
+            )
+        );
       ]
       in
       let rec loop parsers =
@@ -221,19 +248,22 @@ let analyze_fg (s: string) : Ocolor_types.color option =
 
 let analyze_style_fg (style: Ocolor_types.style) : Ocolor_types.color option =
   (match style with
-  | Ocolor_types.Fg c -> Some c
-  | _ -> None)
+   | Ocolor_types.Fg c -> Some c
+   | _ -> None)
   [@warning "-4"]
 
 let analyze_bg (s: string) : Ocolor_types.color option =
   try
     Scanf.sscanf s "bg_%s" (fun c -> analyze_fg c)
+  with Scanf.Scan_failure _ | End_of_file | Failure _ | Invalid_argument _ ->
+  try
+    Scanf.sscanf s "bg:%s" (fun c -> analyze_fg c)
   with Scanf.Scan_failure _ | End_of_file | Failure _ | Invalid_argument _ -> None
 
 let analyze_style_bg (style: Ocolor_types.style) : Ocolor_types.color option =
   (match style with
-  | Ocolor_types.Bg c -> Some c
-  | _ -> None)
+   | Ocolor_types.Bg c -> Some c
+   | _ -> None)
   [@warning "-4"]
 
 let analyze_underlined (s: string) : bool option =
@@ -248,9 +278,9 @@ let analyze_underlined (s: string) : bool option =
 
 let analyze_style_underlined (style: Ocolor_types.style) : bool option =
   (match style with
-  | Ocolor_types.Underlined -> Some false
-  | Ocolor_types.DoubleUnderlined -> Some true
-  | _ -> None)
+   | Ocolor_types.Underlined -> Some false
+   | Ocolor_types.DoubleUnderlined -> Some true
+   | _ -> None)
   [@warning "-4"]
 
 let analyze_font (s: string) : int option =
@@ -260,26 +290,61 @@ let analyze_font (s: string) : int option =
 
 let analyze_style_font (style: Ocolor_types.style) : int option =
   (match style with
-  | Ocolor_types.Font i -> Some i
-  | _ -> None)
+   | Ocolor_types.Font i -> Some i
+   | _ -> None)
   [@warning "-4"]
 
-module Fg_color_stack = MakeStack (struct type elem = Ocolor_types.color let reset = Ocolor_sgr.default_fg_seq let seq_of_elem = Ocolor_sgr.fg_color_seq let analyze = analyze_fg let analyze_style = analyze_style_fg let style_of_elem c = Ocolor_types.Fg c end)
-module Bg_color_stack = MakeStack (struct type elem = Ocolor_types.color let reset = Ocolor_sgr.default_bg_seq let seq_of_elem = Ocolor_sgr.bg_color_seq let analyze = analyze_bg let analyze_style = analyze_style_bg let style_of_elem c = Ocolor_types.Bg c end)
-module Font_stack = MakeStack (struct type elem = int let reset = Ocolor_sgr.default_font_seq let seq_of_elem = Ocolor_sgr.font_seq let analyze = analyze_font let analyze_style = analyze_style_font let style_of_elem i = Ocolor_types.Font i end)
-module Underlined_stack = MakeStack(struct type elem = bool let reset = Ocolor_sgr.underlined_off_seq let seq_of_elem b = if b then Ocolor_sgr.double_underlined_seq else Ocolor_sgr.underlined_seq let analyze = analyze_underlined let analyze_style = analyze_style_underlined let style_of_elem b = if b then Ocolor_types.DoubleUnderlined else Ocolor_types.Underlined end)
+module Fg_color_stack = MakeSgrStack(struct type elem = Ocolor_types.color let reset = Ocolor_sgr.default_fg_seq let seq_of_elem = Ocolor_sgr.fg_color_seq let analyze = analyze_fg let analyze_style = analyze_style_fg let style_of_elem c = Ocolor_types.Fg c end)
+module Bg_color_stack = MakeSgrStack(struct type elem = Ocolor_types.color let reset = Ocolor_sgr.default_bg_seq let seq_of_elem = Ocolor_sgr.bg_color_seq let analyze = analyze_bg let analyze_style = analyze_style_bg let style_of_elem c = Ocolor_types.Bg c end)
+module Font_stack = MakeSgrStack(struct type elem = int let reset = Ocolor_sgr.default_font_seq let seq_of_elem = Ocolor_sgr.font_seq let analyze = analyze_font let analyze_style = analyze_style_font let style_of_elem i = Ocolor_types.Font i end)
+module Underlined_stack = MakeSgrStack(struct type elem = bool let reset = Ocolor_sgr.underlined_off_seq let seq_of_elem b = if b then Ocolor_sgr.double_underlined_seq else Ocolor_sgr.underlined_seq let analyze = analyze_underlined let analyze_style = analyze_style_underlined let style_of_elem b = if b then Ocolor_types.DoubleUnderlined else Ocolor_types.Underlined end)
 
-module Bold_counter = MakeCounter(struct let style = Ocolor_types.Bold let reset = None let kw = ["b"; "bold"] end)
-module Faint_counter = MakeCounter(struct let style = Ocolor_types.Faint let reset = None let kw = ["faint"] end)
-module Blink_counter = MakeCounter(struct let style = Ocolor_types.Blink let reset = Some Ocolor_types.Blink_off let kw = ["blink"] end)
-module Conceal_counter = MakeCounter(struct let style = Ocolor_types.Conceal let reset = Some Ocolor_types.Conceal_off let kw = ["conceal"] end)
-module Fraktur_counter = MakeCounter(struct let style = Ocolor_types.Fraktur let reset = None let kw = ["frak"; "fraktur"] end)
-module Reverse_counter = MakeCounter(struct let style = Ocolor_types.Reverse_video let reset = Some Ocolor_types.Reverse_video_off let kw = ["reverse"] end)
-module Crossed_counter = MakeCounter(struct let style = Ocolor_types.Crossed_out let reset = Some Ocolor_types.Crossed_out_off let kw = ["crossed"] end)
-module Framed_counter = MakeCounter(struct let style = Ocolor_types.Framed let reset = None let kw = ["framed"] end)
-module Italic_counter = MakeCounter(struct let style = Ocolor_types.Italic let reset = None let kw = ["italic"; "it"] end)
-module Encircled_counter = MakeCounter(struct let style = Ocolor_types.Encircled let reset = None let kw = ["encircled"] end)
-module Overlined_counter = MakeCounter(struct let style = Ocolor_types.Overlined let reset = Some Ocolor_types.Overlined_off let kw = ["ol"; "over"; "overlined"] end)
+module Bold_counter = MakeSgrCounter(struct let style = Ocolor_types.Bold let reset = None let kw = ["b"; "bold"] end)
+module Faint_counter = MakeSgrCounter(struct let style = Ocolor_types.Faint let reset = None let kw = ["faint"] end)
+module Blink_counter = MakeSgrCounter(struct let style = Ocolor_types.Blink let reset = Some Ocolor_types.Blink_off let kw = ["blink"] end)
+module Conceal_counter = MakeSgrCounter(struct let style = Ocolor_types.Conceal let reset = Some Ocolor_types.Conceal_off let kw = ["conceal"] end)
+module Fraktur_counter = MakeSgrCounter(struct let style = Ocolor_types.Fraktur let reset = None let kw = ["frak"; "fraktur"] end)
+module Reverse_counter = MakeSgrCounter(struct let style = Ocolor_types.Reverse_video let reset = Some Ocolor_types.Reverse_video_off let kw = ["reverse"] end)
+module Crossed_counter = MakeSgrCounter(struct let style = Ocolor_types.Crossed_out let reset = Some Ocolor_types.Crossed_out_off let kw = ["crossed"] end)
+module Framed_counter = MakeSgrCounter(struct let style = Ocolor_types.Framed let reset = None let kw = ["framed"] end)
+module Italic_counter = MakeSgrCounter(struct let style = Ocolor_types.Italic let reset = None let kw = ["italic"; "it"] end)
+module Encircled_counter = MakeSgrCounter(struct let style = Ocolor_types.Encircled let reset = None let kw = ["encircled"] end)
+module Overlined_counter = MakeSgrCounter(struct let style = Ocolor_types.Overlined let reset = Some Ocolor_types.Overlined_off let kw = ["ol"; "over"; "overlined"] end)
+
+module Link_stack : STACK =
+  (struct
+    type elem = string
+    type t = elem list
+
+    let init : t = []
+
+    let push (c: elem) (t: t) : t * action =
+      match t with
+      | hd::_ when c = hd -> c::t, NothingToDo
+      | _ -> c::t, Do {sgr=None; osc=Some (Ocolor_osc.command_string_of_link c);}
+
+    let pop (t: t) : t * action =
+      match t with
+      | o::t::q when o = t -> t::q, NothingToDo
+      | _::t::q -> t::q, Do {sgr=None; osc=Some (Ocolor_osc.command_string_of_link t)}
+      | [_] -> [], Do {sgr=None; osc=Some Ocolor_osc.reset_link}
+      | [] -> raise AbsurdPop
+
+    let current_command (t: t) : Ocolor_types.command option =
+      match t with
+      | [] -> None
+      | t::_ -> Some (Osc (Link t))
+
+    let analyze (s: string) : elem option =
+      try
+        Scanf.sscanf s "link:%s" (fun link -> Some link)
+      with Scanf.Scan_failure _ | End_of_file | Failure _ | Invalid_argument _ -> None
+
+    let analyze_command (command: Ocolor_types.command) : elem option =
+      match command with
+      | Sgr _ -> None
+      | Osc (Link l) -> Some l
+  end)
 
 type handled_stack = Opaque_stack : (module STACK with type t = 'a) * 'a -> handled_stack
 
@@ -306,7 +371,20 @@ let init_stacks : handled_stack list =
     Opaque_stack((module Italic_counter), Italic_counter.init);
     Opaque_stack((module Encircled_counter), Encircled_counter.init);
     Opaque_stack((module Overlined_counter), Overlined_counter.init);
+    Opaque_stack((module Link_stack), Link_stack.init);
   ]
+
+let current_commands (fmt: formatter) : Ocolor_types.command list =
+  let rec aux (l: handled_stack list) : Ocolor_types.command list =
+    match l with
+    | [] -> []
+    | Opaque_stack(m, s)::q ->
+      let module M = (val m) in
+      match M.current_command s with
+      | None -> aux q
+      | Some cmd -> cmd::aux q
+  in
+  aux fmt.stacks
 
 let current_styles (fmt: formatter) : Ocolor_types.style list =
   let rec aux (l: handled_stack list) : Ocolor_types.style list =
@@ -314,73 +392,87 @@ let current_styles (fmt: formatter) : Ocolor_types.style list =
     | [] -> []
     | Opaque_stack(m, s)::q ->
       let module M = (val m) in
-      match M.current_style s with
+      match M.current_command s with
       | None -> aux q
-      | Some style -> style::aux q
+      | Some (Sgr style) -> style::aux q
+      | Some (Osc _) -> aux q
   in
   aux fmt.stacks
 
-let current_state (fmt: formatter) : seq =
-  fmt |> current_styles |> Ocolor_sgr.seq_of_styles
+let seq_of_commands (cmds: Ocolor_types.command list) : seq =
+  let rec part styles oscs cmds =
+    match cmds with
+    | [] -> List.rev styles, List.rev oscs
+    | Ocolor_types.Sgr seq::q -> part (seq::styles) oscs q
+    | Ocolor_types.Osc seq::q -> part styles (seq::oscs) q
+  in
+  let styles, oscs = part [] [] cmds in
+  let styles = Ocolor_sgr.seq_of_styles styles in
+  let oscs = Ocolor_osc.command_string_of_oscs oscs in
+  {sgr=Some styles; osc=Some oscs}
+
+let add_resets ({style; link}: reset_what) (seq: seq) : seq =
+  let sgr =
+    if style then
+      match seq.sgr with
+      | None -> Some Ocolor_sgr.reset_seq
+      | Some (Sgr l) ->
+        let Sgr reset_seq = Ocolor_sgr.reset_seq in
+        Some (Sgr (reset_seq @ l))
+    else
+      seq.sgr
+  in
+  let osc =
+    if link then
+      match seq.osc with
+      | None -> Some Ocolor_osc.reset_osc
+      | Some s ->
+        Some (Ocolor_osc.reset_osc ^ s)
+    else
+      seq.osc
+  in
+  {sgr; osc}
+
+let string_of_seq (seq: seq) : string =
+  (match seq.sgr with
+   | Some sgr -> Ocolor_sgr.sgr_of_seq sgr
+   | None -> ""
+  )
+  ^
+  (match seq.osc with
+   | Some osc -> osc
+   | None -> ""
+  )
+
+let restore_current_after_reset (reset_what: reset_what) (seq: seq) : string =
+  (if reset_what.style then
+     match seq.sgr with
+     | Some sgr -> Ocolor_sgr.sgr_of_seq sgr
+     | None -> ""
+   else ""
+  )
+  ^
+  (if reset_what.link then
+     match seq.osc with
+     | Some osc -> osc
+     | None -> ""
+   else ""
+  )
+
 
 let get_current_fg_color (fmt: formatter) : Ocolor_types.color option =
-#if OCAML_VERSION >= (4, 04, 0)
   let exception Found of Ocolor_types.color in
   try
     let () = List.iter ((function Ocolor_types.Fg c -> raise (Found c) | _ -> () )[@warning "-4"]) (current_styles fmt) in
     None
   with Found c -> Some c
-#else
-  List.fold_left
-  (fun acc style ->
-      match acc with
-      | Some _ -> acc
-      | None ->
-        (match style with
-        | Ocolor_types.Fg c -> Some c
-        | _ -> None)
-        [@warning "-4"]
-  )
-  None
-  (current_styles fmt)
-#endif
 
 let get_current_bg_color (fmt: formatter) : Ocolor_types.color option =
-#if OCAML_VERSION >= (4, 04, 0)
   let exception Found of Ocolor_types.color in
   try
     let () = List.iter ((function Ocolor_types.Bg c -> raise (Found c) | _ -> () )[@warning "-4"]) (current_styles fmt) in
     None
   with Found c -> Some c
-#else
-  List.fold_left
-  (fun acc style ->
-      match acc with
-      | Some _ -> acc
-      | None ->
-        (match style with
-        | Ocolor_types.Bg c -> Some c
-        | _ -> None)
-        [@warning "-4"]
-  )
-  None
-  (current_styles fmt)
-#endif
-
-#if OCAML_VERSION < (4, 04, 0)
-let split_on_char sep s =
-  let r = ref [] in
-  let j = ref (String.length s) in
-  for i = String.length s - 1 downto 0 do
-    if String.get s i = sep then begin
-      r := String.sub s (i + 1) (!j - i - 1) :: !r;
-      j := i
-    end
-  done;
-  String.sub s 0 !j :: !r
-#else
-  let split_on_char = String.split_on_char
-#endif
 
 let mark_open_tag (fmt: formatter) (tag: Format.tag) : string =
   let mark_open_tag (tag: Format.tag) : string =
@@ -398,11 +490,11 @@ let mark_open_tag (fmt: formatter) (tag: Format.tag) : string =
     let seq, new_stacks = aux fmt.stacks in
     let () = fmt.stacks <- new_stacks in
     match seq with
-    | Do seq -> Ocolor_sgr.sgr_of_seq seq
-    | ResetAndApply -> Ocolor_sgr.reset_seq @ current_state fmt |> Ocolor_sgr.sgr_of_seq
+    | Do seq -> string_of_seq seq
+    | ResetAndApply reset_what -> current_commands fmt |> seq_of_commands |> add_resets reset_what |> restore_current_after_reset reset_what
     | NothingToDo -> ""
   in
-  let tags = split_on_char ';' tag in
+  let tags = String.split_on_char ';' tag in
   String.concat "" (List.map mark_open_tag tags)
 
 let mark_close_tag (fmt: formatter) (tag: Format.tag) : string =
@@ -421,22 +513,21 @@ let mark_close_tag (fmt: formatter) (tag: Format.tag) : string =
     let seq, new_stacks = aux fmt.stacks in
     let () = fmt.stacks <- new_stacks in
     match seq with
-    | Do seq -> Ocolor_sgr.sgr_of_seq seq
-    | ResetAndApply -> (Ocolor_sgr.reset_seq) @ (current_state fmt) |> Ocolor_sgr.sgr_of_seq
+    | Do seq -> string_of_seq seq
+    | ResetAndApply reset_what -> current_commands fmt |> seq_of_commands |> add_resets reset_what |> restore_current_after_reset reset_what
     | NothingToDo -> ""
   in
-  let tags = split_on_char ';' tag in
+  let tags = String.split_on_char ';' tag in
   String.concat "" (List.map mark_close_tag tags)
 
-#if OCAML_VERSION >= (4, 08, 0)
 let mark_open_stag (fmt: formatter) (stag: Format.stag) : string =
-  let open_style (tag: Ocolor_types.style) : string =
+  let open_command (tag: Ocolor_types.command) : string =
     let rec aux (l: handled_stack list) : action * handled_stack list =
       match l with
       | [] -> NothingToDo, []
       | Opaque_stack(m, s)::q ->
         let module M = (val m) in
-        match M.analyze_style tag with
+        match M.analyze_command tag with
         | None -> let sgr, l = aux q in sgr, Opaque_stack(m, s)::l
         | Some elem ->
           let s, sgr = M.push elem s in
@@ -445,24 +536,25 @@ let mark_open_stag (fmt: formatter) (stag: Format.stag) : string =
     let seq, new_stacks = aux fmt.stacks in
     let () = fmt.stacks <- new_stacks in
     match seq with
-    | Do seq -> Ocolor_sgr.sgr_of_seq seq
-    | ResetAndApply -> Ocolor_sgr.reset_seq @ current_state fmt |> Ocolor_sgr.sgr_of_seq
+    | Do seq -> string_of_seq seq
+    | ResetAndApply reset_what -> current_commands fmt |> seq_of_commands |> add_resets reset_what |> restore_current_after_reset reset_what
     | NothingToDo -> ""
   in
   match stag with
   | Format.String_tag tag -> mark_open_tag fmt tag
-  | Ocolor_styles_tag styles -> String.concat "" (List.map open_style styles)
-  | Ocolor_style_tag style -> open_style style
+  | Ocolor_styles_tag styles -> String.concat "" (List.map (fun s -> open_command (Sgr s)) styles)
+  | Ocolor_style_tag style -> open_command (Sgr style)
+  | Ocolor_link_tag link -> open_command (Osc (Link link))
   | _ -> ""
 
 let mark_close_stag (fmt: formatter) (stag: Format.stag) : string =
-  let close_style (tag: Ocolor_types.style) : string =
+  let close_command (tag: Ocolor_types.command) : string =
     let rec aux (l: handled_stack list) : action * handled_stack list =
       match l with
       | [] -> NothingToDo, []
       | Opaque_stack(m, s)::q ->
         let module M = (val m) in
-        match M.analyze_style tag with
+        match M.analyze_command tag with
         | None -> let sgr, l = aux q in sgr, Opaque_stack(m, s)::l
         | Some _ ->
           let s, sgr = M.pop s in
@@ -471,34 +563,24 @@ let mark_close_stag (fmt: formatter) (stag: Format.stag) : string =
     let seq, new_stacks = aux fmt.stacks in
     let () = fmt.stacks <- new_stacks in
     match seq with
-    | Do seq -> Ocolor_sgr.sgr_of_seq seq
-    | ResetAndApply -> (Ocolor_sgr.reset_seq) @ (current_state fmt) |> Ocolor_sgr.sgr_of_seq
+    | Do seq -> string_of_seq seq
+    | ResetAndApply reset_what -> current_commands fmt |> seq_of_commands |> add_resets reset_what |> restore_current_after_reset reset_what
     | NothingToDo -> ""
   in
   match stag with
   | Format.String_tag tag -> mark_close_tag fmt tag
-  | Ocolor_styles_tag styles -> String.concat "" (List.map close_style styles)
-  | Ocolor_style_tag style -> close_style style
+  | Ocolor_styles_tag styles -> String.concat "" (List.map (fun s -> close_command (Sgr s)) styles)
+  | Ocolor_style_tag style -> close_command (Sgr style)
+  | Ocolor_link_tag link -> close_command (Osc (Link link))
   | _ -> ""
-#endif
 
 let make_formatter (fmt: Format.formatter) : formatter =
-#if OCAML_VERSION < (4, 08, 0)
-  let {Format.print_open_tag; print_close_tag; _} = Format.pp_get_formatter_tag_functions fmt () in
-#else
   let Format.{print_open_stag; print_close_stag; _} = Format.pp_get_formatter_stag_functions fmt () in
-#endif
   let stacks = init_stacks in
   let fmt = {fmt; stacks} in
-#if OCAML_VERSION < (4, 08, 0)
-  let mark_open_tag = mark_open_tag fmt in
-  let mark_close_tag = mark_close_tag fmt in
-  let () = Format.pp_set_formatter_tag_functions fmt.fmt Format.{mark_open_tag; mark_close_tag; print_open_tag; print_close_tag} in
-#else
   let mark_open_stag = mark_open_stag fmt in
   let mark_close_stag = mark_close_stag fmt in
   let () = Format.pp_set_formatter_stag_functions fmt.fmt Format.{mark_open_stag; mark_close_stag; print_open_stag; print_close_stag} in
-#endif
   let () = Format.pp_set_mark_tags fmt.fmt true in
   fmt
 
@@ -547,82 +629,32 @@ let asprintf (type a) (f: (a, Format.formatter, unit, string) format4) : a =
 let pp_print_flush (fmt: formatter) () : unit =
   Format.pp_print_flush fmt.fmt ()
 
-#if OCAML_VERSION < (4, 08, 0)
-let rec string_of_color (c: Ocolor_types.color) : string =
-  let open Ocolor_types in
-  match c with
-  | C4 ({intensity4 = true; _} as c) -> Format.sprintf "hi_%s" (string_of_color (C4 {c with intensity4 = false}))
-  | C4 {r4 = false; g4 = false; b4 = false; _} -> "black"
-  | C4 {r4 = false; g4 = false; b4 = true ; _} -> "blue"
-  | C4 {r4 = false; g4 = true; b4 = false; _} -> "green"
-  | C4 {r4 = false; g4 = true; b4 = true; _} -> "cyan"
-  | C4 {r4 = true ; g4 = false; b4 = false; _} -> "red"
-  | C4 {r4 = true ; g4 = false; b4 = true ; _} -> "magenta"
-  | C4 {r4 = true ; g4 = true; b4 = false; _} -> "yellow"
-  | C4 {r4 = true ; g4 = true; b4 = true; _} -> "white"
-  | C8 (Standard c) -> string_of_color (C4 c)
-  | C8 (Cube6 {r6;g6;b6}) -> Format.asprintf "c6(%d,%d,%d)" r6 g6 b6
-  | C8 (Grayscale gs) -> Format.asprintf "gs(%d)" gs
-  | C24 {r24; g24; b24} -> Format.asprintf "rgb(%d,%d,%d)" r24 g24 b24
-
-let string_of_style (l: Ocolor_types.style) : string =
-  let open Ocolor_types in
-  match l with
-  | Bold -> "bold"
-  | Faint -> "faint"
-  | Italic -> "it"
-  | Underlined -> "ul"
-  | DoubleUnderlined -> "uul"
-  | Blink -> "blink"
-  | Fg c -> string_of_color c
-  | Bg c -> "bg_"^(string_of_color c)
-  | Conceal -> "conceal"
-  | Fraktur -> "frak"
-  | Reverse_video -> "reverse"
-  | Crossed_out -> "crossed"
-  | Framed -> "framed"
-  | Encircled -> "encircled"
-  | Overlined -> "overlined"
-  | Font i -> Format.asprintf "font(%d)" i
-  (* Off *)
-  | Blink_off
-  | Overlined_off
-  | Italic_fraktur_off
-  | Faint_bold_off
-  | Underlined_off
-  | Reverse_video_off
-  | Framed_encircled_off
-  | Conceal_off
-  | Crossed_out_off
-  | Reset
-  | Default_font
-  | Default_fg
-  | Default_bg
-    -> ""
-
-let string_of_styles (l: Ocolor_types.style list) : string =
-  List.map string_of_style l |> String.concat ";"
-#endif
-
 let pp_open_styles (fmt: Format.formatter) (l: Ocolor_types.style list) : unit =
-#if OCAML_VERSION < (4, 08, 0)
-  string_of_styles l |> Format.pp_open_tag fmt
-#else
   Ocolor_styles_tag l |> Format.pp_open_stag fmt
-#endif
 
 let pp_open_style (fmt: Format.formatter) (s: Ocolor_types.style) : unit =
   pp_open_styles fmt [s]
 
+let pp_open_link (fmt: Format.formatter) (link: string) : unit =
+  Ocolor_link_tag link |> Format.pp_open_stag fmt
+
+let pp_open_pp_link (type a) (pp: Format.formatter -> a -> unit) (fmt: Format.formatter) (link: a) : unit =
+  Ocolor_link_tag (Format.asprintf "%a" pp link) |> Format.pp_open_stag fmt
+
 let pp_close_styles (fmt: Format.formatter) ((): unit) : unit =
-#if OCAML_VERSION < (4, 08, 0)
-  Format.pp_close_tag fmt ()
-#else
   Format.pp_close_stag fmt ()
-#endif
 
 let pp_close_style (fmt: Format.formatter) ((): unit) : unit =
   pp_close_styles fmt ()
+
+let pp_close_link (fmt: Format.formatter) ((): unit) : unit =
+  Format.pp_close_stag fmt ()
+
+let pp_close_pp_link (fmt: Format.formatter) ((): unit) : unit =
+  Format.pp_close_stag fmt ()
+
+let pp_link (type a) (pp_link: Format.formatter -> a -> unit) (pp: Format.formatter -> a -> unit) (fmt: Format.formatter) (a: a) : unit =
+  Format.fprintf fmt "%a%a%a" (pp_open_pp_link pp_link) a pp a pp_close_pp_link ()
 
 module StylingPrettyPrinters =
   Ocolor_pp.BuildPrettyPrinters

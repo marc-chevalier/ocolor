@@ -5,14 +5,14 @@ open Ocolor_types
     concatenation of several simple sequences. And, at the last moment, we
     translate it as the string sequence as it will be passed to the terminal.
 *)
-type seq = int list
+type sgr_seq = Sgr of int list
 
 (** Translate a list of integer to the corresponding escape sequence string.
     This is the list of integer separated by {!Ocolor_config.separator} (by
     default ";"), surrounded by the appropriate prefix and suffix (resp.
     ["\x1b\["] and  ["m"])
 *)
-let sgr_of_seq (l: seq) : string =
+let sgr_of_seq (Sgr l: sgr_seq) : string =
   let esc = "\x1b" in (* Escape character *)
   let csi = "[" in    (* Control Sequence Introducer *)
   let sgr = "m" in    (* Select Graphic Rendition *)
@@ -49,20 +49,20 @@ let bg_code_of_color4 (c: color4) : int = 10 + fg_code_of_color4 c
 
 (** {4 Integer sequences} *)
 
-let default_fg_seq : seq = [39]
+let default_fg_seq : sgr_seq = Sgr [39]
 
 (** Legal values for parameters are \[0; 255\]. *)
-let fg_rgb_seq (r: int) (g: int) (b: int) : seq =
+let fg_rgb_seq (r: int) (g: int) (b: int) : sgr_seq =
   if r < 0 || r > 255 then raise (Invalid_argument "Red parameter should be in [0; 255].");
   if g < 0 || g > 255 then raise (Invalid_argument "Green parameter should be in [0; 255].");
   if b < 0 || b > 255 then raise (Invalid_argument "Blue parameter should be in [0; 255].");
-  [38; 2; r; g; b]
+  Sgr [38; 2; r; g; b]
 
-let fg_color4_seq (c: color4) : seq = [fg_code_of_color4 c]
-let fg_color8_seq (c: color8) : seq = [38; 5; code_of_color8 c]
-let fg_color24_seq (c: color24) : seq = fg_rgb_seq c.r24 c.g24 c.b24
+let fg_color4_seq (c: color4) : sgr_seq = Sgr [fg_code_of_color4 c]
+let fg_color8_seq (c: color8) : sgr_seq = Sgr [38; 5; code_of_color8 c]
+let fg_color24_seq (c: color24) : sgr_seq = fg_rgb_seq c.r24 c.g24 c.b24
 
-let fg_color_seq (c: color) : seq =
+let fg_color_seq (c: color) : sgr_seq =
   let open Ocolor_converter in
   let open Ocolor_config in
   match c, get_color_capability () with
@@ -92,18 +92,18 @@ let fg_color24_sgr (c: color24) : string = c |> fg_color24_seq |> sgr_of_seq
 
 (** {4 Integer sequences} *)
 
-let default_bg_seq : seq = [49]
+let default_bg_seq : sgr_seq = Sgr [49]
 
 (** Legal values for parameters are \[0; 255\]. *)
-let bg_rgb_seq (r: int) (g: int) (b: int) : seq =
+let bg_rgb_seq (r: int) (g: int) (b: int) : sgr_seq =
   if r < 0 || r > 255 then raise (Invalid_argument "Red parameter should be in [0; 255].");
   if g < 0 || g > 255 then raise (Invalid_argument "Green parameter should be in [0; 255].");
   if b < 0 || b > 255 then raise (Invalid_argument "Blue parameter should be in [0; 255].");
-  [48; 2; r; g; b]
+  Sgr [48; 2; r; g; b]
 
-let bg_color4_seq (c: color4) : seq = [bg_code_of_color4 c]
-let bg_color8_seq (c: color8) : seq = [48; 5; code_of_color8 c]
-let bg_color24_seq (c: color24) : seq = bg_rgb_seq c.r24 c.g24 c.b24
+let bg_color4_seq (c: color4) : sgr_seq = Sgr [bg_code_of_color4 c]
+let bg_color8_seq (c: color8) : sgr_seq = Sgr [48; 5; code_of_color8 c]
+let bg_color24_seq (c: color24) : sgr_seq = bg_rgb_seq c.r24 c.g24 c.b24
 
 (** {4 Escape sequences} *)
 
@@ -120,7 +120,7 @@ let bg_color4_sgr (c: color4) : string = c |> bg_color4_seq |> sgr_of_seq
 let bg_color8_sgr (c: color8) : string = c |> bg_color8_seq |> sgr_of_seq
 let bg_color24_sgr (c: color24) : string = c |> bg_color24_seq |> sgr_of_seq
 
-let bg_color_seq (c: color) : seq =
+let bg_color_seq (c: color) : sgr_seq =
   let open Ocolor_converter in
   let open Ocolor_config in
   match c, get_color_capability () with
@@ -136,11 +136,11 @@ let bg_color_seq (c: color) : seq =
 (** {4 Integer sequences} *)
 
 (** Legal values for parameter are \[1; 9\] *)
-let font_seq (i: int) : seq =
+let font_seq (i: int) : sgr_seq =
   if i < 1 || i > 9 then raise (Invalid_argument "Font parameter should be in [1; 9].");
-  [10 + i]
+  Sgr [10 + i]
 
-let default_font_seq : seq = [10]
+let default_font_seq : sgr_seq = Sgr [10]
 
 (** {4 Escape sequences} *)
 
@@ -152,29 +152,29 @@ let default_font_sgr : string = sgr_of_seq default_font_seq
 
 (** {3 SGR sequences of common styles as [int list]} *)
 
-let reset_seq                : seq = [0]
-let bold_seq                 : seq = [1]
-let faint_seq                : seq = [2]
-let italic_seq               : seq = [3]
-let underlined_seq           : seq = [4]
-let blink_seq                : seq = [5]
-let reverse_video_seq        : seq = [7]
-let conceal_seq              : seq = [8]
-let crossed_out_seq          : seq = [9]
-let fraktur_seq              : seq = [20]
-let double_underlined_seq    : seq = [21]
-let faint_bold_off_seq       : seq = [22]
-let italic_fraktur_off_seq   : seq = [23]
-let underlined_off_seq       : seq = [24]
-let blink_off_seq            : seq = [25]
-let reverse_video_off_seq    : seq = [27]
-let concel_off_seq           : seq = [28]
-let crossed_out_off_seq      : seq = [29]
-let framed_seq               : seq = [51]
-let encircled_seq            : seq = [52]
-let overlined_seq            : seq = [53]
-let framed_encircled_off_seq : seq = [54]
-let overlined_off_seq        : seq = [55]
+let reset_seq                : sgr_seq = Sgr [0]
+let bold_seq                 : sgr_seq = Sgr [1]
+let faint_seq                : sgr_seq = Sgr [2]
+let italic_seq               : sgr_seq = Sgr [3]
+let underlined_seq           : sgr_seq = Sgr [4]
+let blink_seq                : sgr_seq = Sgr [5]
+let reverse_video_seq        : sgr_seq = Sgr [7]
+let conceal_seq              : sgr_seq = Sgr [8]
+let crossed_out_seq          : sgr_seq = Sgr [9]
+let fraktur_seq              : sgr_seq = Sgr [20]
+let double_underlined_seq    : sgr_seq = Sgr [21]
+let faint_bold_off_seq       : sgr_seq = Sgr [22]
+let italic_fraktur_off_seq   : sgr_seq = Sgr [23]
+let underlined_off_seq       : sgr_seq = Sgr [24]
+let blink_off_seq            : sgr_seq = Sgr [25]
+let reverse_video_off_seq    : sgr_seq = Sgr [27]
+let concel_off_seq           : sgr_seq = Sgr [28]
+let crossed_out_off_seq      : sgr_seq = Sgr [29]
+let framed_seq               : sgr_seq = Sgr [51]
+let encircled_seq            : sgr_seq = Sgr [52]
+let overlined_seq            : sgr_seq = Sgr [53]
+let framed_encircled_off_seq : sgr_seq = Sgr [54]
+let overlined_off_seq        : sgr_seq = Sgr [55]
 
 (** {3 String SGR sequences of common styles} *)
 
@@ -204,7 +204,7 @@ let overlined_off_sgr        : string = sgr_of_seq overlined_off_seq
 
 (** {2 Integer and escape sequence for arbitrary style} *)
 
-let seq_of_style (s: style) : seq =
+let seq_of_style (s: style) : sgr_seq =
   match s with
   | Reset                -> reset_seq
   | Bold                 -> bold_seq
@@ -238,8 +238,12 @@ let seq_of_style (s: style) : seq =
 
 let sgr_of_style (s: style) : string = s |> seq_of_style |> sgr_of_seq
 
-let seq_of_styles (s: style list) : seq =
-  s |> List.map seq_of_style |> List.flatten
+let seq_of_styles (s: style list) : sgr_seq =
+  let rec flatten = function
+    | [] -> []
+    | Sgr l::r -> l @ flatten r
+  in
+  Sgr (s |> List.map seq_of_style |> flatten)
 
 let styles_sgr (s: style list) : string =
   s |> seq_of_styles |> sgr_of_seq

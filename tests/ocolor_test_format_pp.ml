@@ -11,25 +11,25 @@ let _test_format_pp_bool : test =
     "empty_generic", pp_bool_generic ~false_style:[] ~true_style:[], "false", "true";
     "false_bold", pp_bool_generic ~false_style:[Bold] ~true_style:[], ~>[1]^"false"^ ~>[0], "true";
     "true_bold", pp_bool_generic ~false_style:[] ~true_style:[Bold], "false", ~>[1]^"true"^ ~>[0];
-    "default", pp_bool, ~~>[[1]; [31]]^"false"^ ~~>[[0;31]; [39]], ~~>[[1]; [32]]^"true"^ ~~>[[0;32]; [39]];
+    "default", pp_bool, ~~>[[1]; [31]]^"false"^ ~>[0; 31] ^ ~>[39], ~~>[[1]; [32]]^"true"^ ~>[0;32] ^ ~>[39];
   ]
   in
   let test (name, f, false_string, true_string : string * (Format.formatter -> bool -> unit) * string * string) : test list =
     let false_case () =
       assert_equal
         ~cmp:(fun x y -> String.compare x y = 0)
-        ~printer:(fun x -> x)
-        ~pp_diff:(fun fmt (a, b) -> Format.fprintf fmt "%s != %s" (make_sgr_visible a) (make_sgr_visible b))
-        (asprintf "%a" f false)
+        ~printer:(fun x -> make_esc_visible x)
+        ~pp_diff:(fun fmt (a, b) -> Format.fprintf fmt "%s != %s" (make_esc_visible a) (make_esc_visible b))
         false_string
+        (asprintf "%a" f false)
     in
     let true_case () =
       assert_equal
         ~cmp:(fun x y -> String.compare x y = 0)
-        ~printer:(fun x -> x)
-        ~pp_diff:(fun fmt (a, b) -> Format.fprintf fmt "%s != %s" (make_sgr_visible a) (make_sgr_visible b))
-        (asprintf "%a" f true)
+        ~printer:(fun x -> make_esc_visible x)
+        ~pp_diff:(fun fmt (a, b) -> Format.fprintf fmt "%s != %s" (make_esc_visible a) (make_esc_visible b))
         true_string
+        (asprintf "%a" f true)
     in
     [name^"_true" >:: true_case; name^"_false" >:: false_case]
   in
@@ -47,22 +47,22 @@ let _test_format_pp_option : test =
     "default_sneaky_printer", pp_option (fun fmt _ -> Format.pp_print_string fmt "gotcha"), ~>[2]^"None"^ ~>[0], "gotcha";
   ]
   in
-  let test (name, f, false_string, true_string : string * (Format.formatter -> int option -> unit) * string * string) : test list =
+  let test (name, f, none_string, some_string : string * (Format.formatter -> int option -> unit) * string * string) : test list =
     let none_case () =
       assert_equal
         ~cmp:(fun x y -> String.compare x y = 0)
-        ~printer:(fun x -> x)
-        ~pp_diff:(fun fmt (a, b) -> Format.fprintf fmt "%s != %s" (make_sgr_visible a) (make_sgr_visible b))
+        ~printer:(fun x -> make_esc_visible x)
+        ~pp_diff:(fun fmt (a, b) -> Format.fprintf fmt "%s != %s" (make_esc_visible a) (make_esc_visible b))
+        none_string
         (asprintf "%a" f None)
-        false_string
     in
     let some_case () =
       assert_equal
         ~cmp:(fun x y -> String.compare x y = 0)
-        ~printer:(fun x -> x)
-        ~pp_diff:(fun fmt (a, b) -> Format.fprintf fmt "%s != %s" (make_sgr_visible a) (make_sgr_visible b))
+        ~printer:(fun x -> make_esc_visible x)
+        ~pp_diff:(fun fmt (a, b) -> Format.fprintf fmt "%s != %s" (make_esc_visible a) (make_esc_visible b))
+        some_string
         (asprintf "%a" f (Some 42))
-        true_string
     in
     [name^"_none" >:: none_case; name^"_some" >:: some_case]
   in
@@ -80,10 +80,10 @@ let _test_format_pp_pair : test =
     let case () =
       assert_equal
         ~cmp:(fun x y -> String.compare x y = 0)
-        ~printer:(fun x -> x)
-        ~pp_diff:(fun fmt (a, b) -> Format.fprintf fmt "%s != %s" (make_sgr_visible a) (make_sgr_visible b))
-        (asprintf "%a" f (42, "foo"))
+        ~printer:(fun x -> make_esc_visible x)
+        ~pp_diff:(fun fmt (a, b) -> Format.fprintf fmt "%s != %s" (make_esc_visible a) (make_esc_visible b))
         standard
+        (asprintf "%a" f (42, "foo"))
     in
     name >:: case
   in
@@ -99,7 +99,7 @@ let _test_format_pp_3_tuple : test =
       assert_equal
         ~cmp:(fun x y -> String.compare x y = 0)
         ~printer:(fun x -> x)
-        ~pp_diff:(fun fmt (a, b) -> Format.fprintf fmt "%s != %s" (make_sgr_visible a) (make_sgr_visible b))
+        ~pp_diff:(fun fmt (a, b) -> Format.fprintf fmt "%s != %s" (make_esc_visible a) (make_esc_visible b))
         (asprintf "%a" f (42, "foo", true))
         standard
     in
@@ -117,7 +117,7 @@ let _test_format_pp_4_tuple : test =
       assert_equal
         ~cmp:(fun x y -> String.compare x y = 0)
         ~printer:(fun x -> x)
-        ~pp_diff:(fun fmt (a, b) -> Format.fprintf fmt "%s != %s" (make_sgr_visible a) (make_sgr_visible b))
+        ~pp_diff:(fun fmt (a, b) -> Format.fprintf fmt "%s != %s" (make_esc_visible a) (make_esc_visible b))
         (asprintf "%a" f (42, "foo", true, 3.14))
         standard
     in
@@ -135,7 +135,7 @@ let _test_format_pp_5_tuple : test =
       assert_equal
         ~cmp:(fun x y -> String.compare x y = 0)
         ~printer:(fun x -> x)
-        ~pp_diff:(fun fmt (a, b) -> Format.fprintf fmt "%s != %s" (make_sgr_visible a) (make_sgr_visible b))
+        ~pp_diff:(fun fmt (a, b) -> Format.fprintf fmt "%s != %s" (make_esc_visible a) (make_esc_visible b))
         (asprintf "%a" f (42, "foo", true, 3.14, 'm'))
         standard
     in
@@ -156,7 +156,7 @@ let _test_format_pp_iterable : test =
       assert_equal
         ~cmp:(fun x y -> String.compare x y = 0)
         ~printer:(fun x -> x)
-        ~pp_diff:(fun fmt (a, b) -> Format.fprintf fmt "%s != %s" (make_sgr_visible a) (make_sgr_visible b))
+        ~pp_diff:(fun fmt (a, b) -> Format.fprintf fmt "%s != %s" (make_esc_visible a) (make_esc_visible b))
         (asprintf "%a" f (StringSet.of_list set))
         standard
     in
@@ -186,7 +186,7 @@ let _test_format_pp_iterable_mapping : test =
       assert_equal
         ~cmp:(fun x y -> String.compare x y = 0)
         ~printer:(fun x -> x)
-        ~pp_diff:(fun fmt (a, b) -> Format.fprintf fmt "%s != %s" (make_sgr_visible a) (make_sgr_visible b))
+        ~pp_diff:(fun fmt (a, b) -> Format.fprintf fmt "%s != %s" (make_esc_visible a) (make_esc_visible b))
         (asprintf "%a" f (List.fold_left (fun acc (k, v) -> StringMap.add k v acc) StringMap.empty map))
         standard
     in

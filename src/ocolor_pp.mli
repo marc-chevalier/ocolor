@@ -74,7 +74,6 @@ module type PRETTY_PRINTERS =
     (** Like {!pp_option_generic} with default settings *)
     val pp_option: 'a pp -> 'a option pp
 
-#if OCAML_VERSION >= (4, 03, 0)
     val pp_result_more_generic:
       ?ok_style:Ocolor_types.style list ->
       ?error_style:Ocolor_types.style list ->
@@ -96,7 +95,6 @@ module type PRETTY_PRINTERS =
       ?error_style:Ocolor_types.style list ->
       'a pp -> 'b pp -> ('a, 'b) result pp
     val pp_result: 'a pp -> 'b pp -> ('a, 'b) result pp
-#endif
 
     (** Pretty print a pair. Useful with %a.
         Default settings:
