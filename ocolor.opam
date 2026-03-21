@@ -5,9 +5,9 @@ synopsis: "Print with style in your terminal using Format's semantic tags"
 maintainer: "Marc Chevalier <ocolor@marc-chevalier.com>"
 authors: "Marc Chevalier <ocolor@marc-chevalier.com>"
 depends: [
-  "ocaml" {>= "4.08.0"}
-  "dune" {>= "1.6.3"}
-  "ounit2" {with-test & >= "2.0.8"}
+  "ocaml" {>= "4.14.2"}
+  "dune" {>= "3.5.0"}
+  "ounit2" {with-test & >= "2.2.0"}
 ]
 build: [
   ["dune" "build" "-p" name "-j" jobs]
