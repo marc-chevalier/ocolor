@@ -1,15 +1,15 @@
 open Ocolor_types
 
 type srgb = Srgb of float * float * float
-type xyz  = XYZ  of float * float * float
-type lab  = Lab  of float * float * float
+type xyz  = XYZ of float * float * float
+type lab  = Lab of float * float * float
 
-let (d65 : xyz) = XYZ(0.95047, 1.0000, 1.08883)
+let (d65 : xyz) = XYZ (0.95047, 1.0000, 1.08883)
 
 let srgb_of_rgb (r, g, b: rgb) : srgb =
   Srgb (float_of_int r /. 255., float_of_int g /. 255., float_of_int b /. 255.)
 
-let xyz_of_srgb (Srgb(r, g, b) : srgb) : xyz =
+let xyz_of_srgb (Srgb (r, g, b) : srgb) : xyz =
   let a = 0.055 in
   let f (x: float) : float =
     if x < 0.04045 then
@@ -23,10 +23,10 @@ let xyz_of_srgb (Srgb(r, g, b) : srgb) : xyz =
   let x = 0.4124*.rl +. 0.3576*.gl +. 0.1805*.bl in
   let y = 0.2126*.rl +. 0.7152*.gl +. 0.0722*.bl in
   let z = 0.0193*.rl +. 0.1192*.gl +. 0.9505*.bl in
-  XYZ(x, y, z)
+  XYZ (x, y, z)
 
-let lab_of_xyz (XYZ(x, y, z) : xyz) : lab =
-  let XYZ(xn, yn, zn) = d65 in
+let lab_of_xyz (XYZ (x, y, z) : xyz) : lab =
+  let XYZ (xn, yn, zn) = d65 in
   let x = x /. xn in
   let y = y /. yn in
   let z = z /. zn in
@@ -40,9 +40,9 @@ let lab_of_xyz (XYZ(x, y, z) : xyz) : lab =
   let l = 116. *. (f y) -. 16. in
   let a = 500. *. (f x -. f y) in
   let b = 200. *. (f y -. f z) in
-  Lab(l, a, b)
+  Lab (l, a, b)
 
-let lab_distance (Lab(l1, a1, b1) : lab) (Lab(l2, a2, b2) : lab) : float =
+let lab_distance (Lab (l1, a1, b1) : lab) (Lab (l2, a2, b2) : lab) : float =
   let sq (x: float) : float =
     x *. x
   in
@@ -54,7 +54,7 @@ let lab_of_rgb (c: rgb) : lab =
 let rgb_and_lab_of_rgb (c: rgb) : rgb * lab =
   c, lab_of_rgb c
 
-let palettes4 : (rgb*lab) Color4Map.t ColorPaletteMap.t =
+let palettes4 : (rgb * lab) Color4Map.t ColorPaletteMap.t =
   List.fold_left
     (fun acc (c, map) -> ColorPaletteMap.add c (Color4Map.map rgb_and_lab_of_rgb map) acc)
     ColorPaletteMap.empty
@@ -71,9 +71,9 @@ let palettes4 : (rgb*lab) Color4Map.t ColorPaletteMap.t =
 
 let palette4 () : (rgb * lab) Color4Map.t =
   ((match Ocolor_config.get_palette () with
-  | Custom_palette p -> Color4Map.map rgb_and_lab_of_rgb p
-  | palette -> ColorPaletteMap.find palette palettes4)
-[@warning "-4"])
+      | Custom_palette p -> Color4Map.map rgb_and_lab_of_rgb p
+      | palette -> ColorPaletteMap.find palette palettes4)
+   [@warning "-4"])
 
 let standard_palette8 : (rgb * lab) Color8Map.t =
   let p : (rgb * lab) Color8Map.t = Color8Map.empty in
@@ -111,10 +111,10 @@ let palettes8 : (rgb * lab) Color8Map.t ColorPaletteMap.t =
     ColorPaletteMap.empty
 
 let palette8 () : (rgb * lab) Color8Map.t =
-((match Ocolor_config.get_palette () with
-  | Custom_palette p -> p |> Color4Map.map rgb_and_lab_of_rgb |> palette8_of_palette4
-  | palette -> ColorPaletteMap.find palette palettes8)
-[@warning "-4"])
+  ((match Ocolor_config.get_palette () with
+      | Custom_palette p -> p |> Color4Map.map rgb_and_lab_of_rgb |> palette8_of_palette4
+      | palette -> ColorPaletteMap.find palette palettes8)
+   [@warning "-4"])
 
 let closest_color4 (map: (rgb * lab) Color4Map.t) (c: rgb) : color4 * rgb * lab * float =
   let (c4, (rgb, lab)) =
@@ -142,7 +142,6 @@ let closest_color4 (map: (rgb * lab) Color4Map.t) (c: rgb) : color4 * rgb * lab 
 let closest_color4 (c: rgb) : color4 =
   let c, _, _, _ = closest_color4 (palette4 ()) c in
   c
-
 
 let closest_color8 (map: (rgb * lab) Color8Map.t) (c: rgb) : color8 * rgb * lab =
   let (a, (rgb, b)) =

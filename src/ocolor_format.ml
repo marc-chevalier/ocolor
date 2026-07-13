@@ -426,8 +426,9 @@ let add_resets ({style; link}: reset_what) (seq: seq) : seq =
     if link then
       match seq.osc with
       | None -> Some Ocolor_osc.reset_osc
-      | Some s ->
-        Some (Ocolor_osc.reset_osc ^ s)
+      | Some (Osc s) ->
+        let Osc reset_osc = Ocolor_osc.reset_osc in
+        Some (Osc (reset_osc ^ s))
     else
       seq.osc
   in
@@ -440,7 +441,7 @@ let string_of_seq (seq: seq) : string =
   )
   ^
   (match seq.osc with
-   | Some osc -> osc
+   | Some osc -> Ocolor_osc.osc_of_seq osc
    | None -> ""
   )
 
@@ -454,25 +455,17 @@ let restore_current_after_reset (reset_what: reset_what) (seq: seq) : string =
   ^
   (if reset_what.link then
      match seq.osc with
-     | Some osc -> osc
+     | Some osc -> Ocolor_osc.osc_of_seq osc
      | None -> ""
    else ""
   )
 
 
 let get_current_fg_color (fmt: formatter) : Ocolor_types.color option =
-  let exception Found of Ocolor_types.color in
-  try
-    let () = List.iter ((function Ocolor_types.Fg c -> raise (Found c) | _ -> () )[@warning "-4"]) (current_styles fmt) in
-    None
-  with Found c -> Some c
+  List.find_map ((function Ocolor_types.Fg c -> Some c | _ -> None)[@warning "-4"]) (current_styles fmt)
 
 let get_current_bg_color (fmt: formatter) : Ocolor_types.color option =
-  let exception Found of Ocolor_types.color in
-  try
-    let () = List.iter ((function Ocolor_types.Bg c -> raise (Found c) | _ -> () )[@warning "-4"]) (current_styles fmt) in
-    None
-  with Found c -> Some c
+  List.find_map ((function Ocolor_types.Bg c -> Some c | _ -> None)[@warning "-4"]) (current_styles fmt)
 
 let mark_open_tag (fmt: formatter) (tag: Format.tag) : string =
   let mark_open_tag (tag: Format.tag) : string =

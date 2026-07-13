@@ -2,7 +2,6 @@ open Ocolor_osc
 open Ocolor_sgr
 open Ocolor_types
 
-
 let sgr_regex : Str.regexp =
   Str.regexp "\x1b\\[\\([0-9;]*\\)m"
 
@@ -23,6 +22,6 @@ let sgr_of_seqs (l: int list list) : string =
 
 let (~~>) = sgr_of_seqs
 
-let (~!) l = command_string_of_link l
+let (~!) l = command_string_of_link l |> osc_of_seq
 
-let rl = reset_osc
+let rl = reset_osc |> osc_of_seq

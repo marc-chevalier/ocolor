@@ -1,6 +1,7 @@
 open Ocolor_types
 
 (* Upgrade *)
+
 let color8_of_color4 (c: color4) : color8 =
   Standard c
 

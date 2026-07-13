@@ -285,31 +285,19 @@ let of_int_map : (string * rgb) IntMap.t =
     available_colors
 
 let color_of_string (s: string) : rgb option =
-  try
-    Some (snd (StringMap.find (lowercase s) of_string_map))
-  with Not_found -> None
+  StringMap.find_opt (lowercase s) of_string_map |> Option.map snd
 
 let string_of_color (c: rgb) : string option =
-  try
-    Some (snd (RGBMap.find c of_color_map))
-  with Not_found -> None
+  RGBMap.find_opt c of_color_map |> Option.map snd
 
 let id_of_color_name (s: string) : int option =
-  try
-    Some (fst (StringMap.find (lowercase s) of_string_map))
-  with Not_found -> None
+  StringMap.find_opt (lowercase s) of_string_map |> Option.map fst
 
 let color_name_of_id (id: int) : string option =
-  try
-    Some (fst (IntMap.find id of_int_map))
-  with Not_found -> None
+  IntMap.find_opt id of_int_map |> Option.map fst
 
 let color_of_id (id: int) : rgb option =
-  try
-    Some (snd (IntMap.find id of_int_map))
-  with Not_found -> None
+  IntMap.find_opt id of_int_map |> Option.map snd
 
 let id_of_color (c: Ocolor_types.rgb) : int option =
-  try
-    Some (fst (RGBMap.find c of_color_map))
-  with Not_found -> None
+  RGBMap.find_opt c of_color_map |> Option.map fst

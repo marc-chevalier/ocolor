@@ -11,4 +11,4 @@ val string_of_color: Ocolor_types.rgb -> string option
 
 (** Set of available colors name, without prefix, or anything.
 *)
-val available_colors : (string * Ocolor_types.rgb) list
+val available_colors: (string * Ocolor_types.rgb) list

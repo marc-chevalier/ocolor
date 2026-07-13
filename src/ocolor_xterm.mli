@@ -32,4 +32,4 @@ val id_of_color: Ocolor_types.rgb -> int option
 (** Set of available colors name, without prefix, or anything.
     The first integer of each tuple is the xterm id.
 *)
-val available_colors : (int * string * Ocolor_types.rgb) list
+val available_colors: (int * string * Ocolor_types.rgb) list

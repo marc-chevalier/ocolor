@@ -767,9 +767,7 @@ let color_of_string_map : rgb StringMap.t =
     available_colors
 
 let color_of_string (s: string) : rgb option =
-  try
-    Some (StringMap.find s color_of_string_map)
-  with Not_found -> None
+  StringMap.find_opt s color_of_string_map
 
 let string_of_color_map : string RGBMap.t =
   List.fold_left
@@ -778,7 +776,5 @@ let string_of_color_map : string RGBMap.t =
     available_colors
 
 let string_of_color (c: rgb) : string option =
-  try
-    Some (RGBMap.find c string_of_color_map)
-  with Not_found -> None
+  RGBMap.find_opt c string_of_color_map
 
