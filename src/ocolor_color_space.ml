@@ -174,3 +174,17 @@ let rgb_of_color4 (c: color4) : rgb =
   let p = palette4 () in
   let (r, g, b), _ = Color4Map.find c p in
   r, g, b
+
+let rgb_of_color8 (c: color8) : rgb =
+  match c with
+  | Standard c4 -> rgb_of_color4 c4
+  | Cube6 {r6; g6; b6} -> r6 * 255 / 5, g6 * 255 / 5, b6 * 255 / 5
+  | Grayscale gs -> gs * 255 / 23, gs * 255 / 23, gs * 255 / 23
+
+let rgb_of_color24 ({r24; g24; b24}: color24) : rgb = r24, g24, b24
+
+let rgb_of_color (c: color) : rgb =
+  match c with
+  | C4 c -> rgb_of_color4 c
+  | C8 c -> rgb_of_color8 c
+  | C24 c -> rgb_of_color24 c

@@ -33,3 +33,18 @@ val closest_color8: rgb -> color8
     terminal settings.
 *)
 val rgb_of_color4: color4 -> rgb
+val rgb_of_color8: color8 -> rgb
+val rgb_of_color24: color24 -> rgb
+val rgb_of_color: color -> rgb
+
+type srgb = Srgb of float * float * float
+type xyz  = XYZ of float * float * float
+type lab  = Lab of float * float * float
+
+val d65 : xyz
+
+val srgb_of_rgb: rgb -> srgb
+val xyz_of_srgb: srgb -> xyz
+val lab_of_xyz: xyz -> lab
+val lab_of_rgb: rgb -> lab
+val lab_distance: lab -> lab -> float
