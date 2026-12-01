@@ -263,7 +263,7 @@ val get_current_bg_color: formatter -> Ocolor_types.color option
 
 type Format.stag += Ocolor_styles_tag of Ocolor_types.style list
 type Format.stag += Ocolor_style_tag of Ocolor_types.style
-type Format.stag += Ocolor_link_tag of string
+type Format.stag += Ocolor_link_tag of string option * string
 
 (** Open a semantic tag with the string corresponding to the fiven style list. *)
 val pp_open_styles: Format.formatter -> Ocolor_types.style list -> unit
@@ -279,8 +279,12 @@ val pp_close_style: Format.formatter -> unit -> unit
 
 val pp_open_link: Format.formatter -> string -> unit
 val pp_close_link: Format.formatter -> unit -> unit
+val pp_open_link_with_id: string -> Format.formatter -> string -> unit
+val pp_close_link_with_id: Format.formatter -> unit -> unit
 val pp_open_pp_link: (Format.formatter -> 'a -> unit) -> Format.formatter -> 'a -> unit
 val pp_close_pp_link: Format.formatter -> unit -> unit
+val pp_open_pp_link_with_id: string -> (Format.formatter -> 'a -> unit) -> Format.formatter -> 'a -> unit
+val pp_close_pp_link_with_id: Format.formatter -> unit -> unit
 val pp_link: (Format.formatter -> 'a -> unit) -> (Format.formatter -> 'a -> unit) -> Format.formatter -> 'a -> unit
 
 (** {3 Pretty printers for common types} *)

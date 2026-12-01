@@ -1,6 +1,6 @@
 type Format.stag += Ocolor_styles_tag of Ocolor_types.style list
 type Format.stag += Ocolor_style_tag of Ocolor_types.style
-type Format.stag += Ocolor_link_tag of string
+type Format.stag += Ocolor_link_tag of string option * string
 
 
 type seq = {
@@ -313,7 +313,10 @@ module Overlined_counter = MakeSgrCounter(struct let style = Ocolor_types.Overli
 
 module Link_stack : STACK =
   (struct
-    type elem = string
+    type elem = {
+      id: string option;
+      link: string;
+    }
     type t = elem list
 
     let init : t = []
@@ -321,29 +324,29 @@ module Link_stack : STACK =
     let push (c: elem) (t: t) : t * action =
       match t with
       | hd::_ when c = hd -> c::t, NothingToDo
-      | _ -> c::t, Do {sgr=None; osc=Some (Ocolor_osc.command_string_of_link c);}
+      | _ -> c::t, Do {sgr=None; osc=Some (Ocolor_osc.command_string_of_link c.id c.link);}
 
     let pop (t: t) : t * action =
       match t with
       | o::t::q when o = t -> t::q, NothingToDo
-      | _::t::q -> t::q, Do {sgr=None; osc=Some (Ocolor_osc.command_string_of_link t)}
+      | _::({id; link} as t)::q -> t::q, Do {sgr=None; osc=Some (Ocolor_osc.command_string_of_link id link)}
       | [_] -> [], Do {sgr=None; osc=Some Ocolor_osc.reset_link}
       | [] -> raise AbsurdPop
 
     let current_command (t: t) : Ocolor_types.command option =
       match t with
       | [] -> None
-      | t::_ -> Some (Osc (Link t))
+      | {id; link}::_ -> Some (Osc (Link (id, link)))
 
     let analyze (s: string) : elem option =
       try
-        Scanf.sscanf s "link:%s" (fun link -> Some link)
+        Scanf.sscanf s "link:%s" (fun link -> Some ({id=None; link}))
       with Scanf.Scan_failure _ | End_of_file | Failure _ | Invalid_argument _ -> None
 
     let analyze_command (command: Ocolor_types.command) : elem option =
       match command with
       | Sgr _ -> None
-      | Osc (Link l) -> Some l
+      | Osc (Link (id, link)) -> Some {id; link}
   end)
 
 type handled_stack = Opaque_stack : (module STACK with type t = 'a) * 'a -> handled_stack
@@ -537,7 +540,7 @@ let mark_open_stag (fmt: formatter) (stag: Format.stag) : string =
   | Format.String_tag tag -> mark_open_tag fmt tag
   | Ocolor_styles_tag styles -> String.concat "" (List.map (fun s -> open_command (Sgr s)) styles)
   | Ocolor_style_tag style -> open_command (Sgr style)
-  | Ocolor_link_tag link -> open_command (Osc (Link link))
+  | Ocolor_link_tag (id, link) -> open_command (Osc (Link (id, link)))
   | _ -> ""
 
 let mark_close_stag (fmt: formatter) (stag: Format.stag) : string =
@@ -564,7 +567,7 @@ let mark_close_stag (fmt: formatter) (stag: Format.stag) : string =
   | Format.String_tag tag -> mark_close_tag fmt tag
   | Ocolor_styles_tag styles -> String.concat "" (List.map (fun s -> close_command (Sgr s)) styles)
   | Ocolor_style_tag style -> close_command (Sgr style)
-  | Ocolor_link_tag link -> close_command (Osc (Link link))
+  | Ocolor_link_tag (id, link) -> close_command (Osc (Link (id, link)))
   | _ -> ""
 
 let make_formatter (fmt: Format.formatter) : formatter =
@@ -629,10 +632,16 @@ let pp_open_style (fmt: Format.formatter) (s: Ocolor_types.style) : unit =
   pp_open_styles fmt [s]
 
 let pp_open_link (fmt: Format.formatter) (link: string) : unit =
-  Ocolor_link_tag link |> Format.pp_open_stag fmt
+  Ocolor_link_tag (None, link) |> Format.pp_open_stag fmt
+
+let pp_open_link_with_id (id: string) (fmt: Format.formatter) (link: string) : unit =
+  Ocolor_link_tag (Some id, link) |> Format.pp_open_stag fmt
 
 let pp_open_pp_link (type a) (pp: Format.formatter -> a -> unit) (fmt: Format.formatter) (link: a) : unit =
-  Ocolor_link_tag (Format.asprintf "%a" pp link) |> Format.pp_open_stag fmt
+  Ocolor_link_tag (None, Format.asprintf "%a" pp link) |> Format.pp_open_stag fmt
+
+let pp_open_pp_link_with_id (type a) (id: string) (pp: Format.formatter -> a -> unit) (fmt: Format.formatter) (link: a) : unit =
+  Ocolor_link_tag (Some id, Format.asprintf "%a" pp link) |> Format.pp_open_stag fmt
 
 let pp_close_styles (fmt: Format.formatter) ((): unit) : unit =
   Format.pp_close_stag fmt ()
@@ -643,7 +652,13 @@ let pp_close_style (fmt: Format.formatter) ((): unit) : unit =
 let pp_close_link (fmt: Format.formatter) ((): unit) : unit =
   Format.pp_close_stag fmt ()
 
+let pp_close_link_with_id (fmt: Format.formatter) ((): unit) : unit =
+  Format.pp_close_stag fmt ()
+
 let pp_close_pp_link (fmt: Format.formatter) ((): unit) : unit =
+  Format.pp_close_stag fmt ()
+
+let pp_close_pp_link_with_id (fmt: Format.formatter) ((): unit) : unit =
   Format.pp_close_stag fmt ()
 
 let pp_link (type a) (pp_link: Format.formatter -> a -> unit) (pp: Format.formatter -> a -> unit) (fmt: Format.formatter) (a: a) : unit =

@@ -95,7 +95,7 @@ type style = (* Comments for sequences that probably won't work *)
   | Default_bg
 
 type osc =
-  | Link of string
+  | Link of string option * string
 
 type command =
   | Sgr of style

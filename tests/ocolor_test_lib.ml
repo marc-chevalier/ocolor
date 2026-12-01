@@ -22,6 +22,6 @@ let sgr_of_seqs (l: int list list) : string =
 
 let (~~>) = sgr_of_seqs
 
-let (~!) l = command_string_of_link l |> osc_of_seq
+let (~!) l = command_string_of_link None l |> osc_of_seq
 
 let rl = reset_osc |> osc_of_seq
